@@ -1,8 +1,26 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Verilog Project Template
+# TinyPIO v0.4.1 for Tiny Tapeout
 
-- [Read the documentation for project](docs/info.md)
+Read and write registers and eight program slots using [SPI mode 0](docs/info.md#spi-programming). See the [Arduino example](examples/TinyPIO/TinyPIO.ino) for a square wave on GPIO0.
+
+Version 0.4.1 preserves the V0.4 pins, instruction set and SPI interface.
+The VERSION register still reads 0x04.
+
+## RTL organization
+
+| File | Responsibility |
+| --- | --- |
+| [project.v](src/project.v) | Tiny Tapeout ports, input synchronizers and module connections |
+| [tinypio_spi.v](src/tinypio_spi.v) | Mode 0 shift registers, frame length and MISO timing |
+| [tinypio_regs.v](src/tinypio_regs.v) | Address decoding, program memory, control and status |
+| [tinypio_core.v](src/tinypio_core.v) | Execution, clock divider, GPIO, IRQ and data registers |
+| [tinypio_defs.vh](src/tinypio_defs.vh) | Shared opcode and register constants |
+
+All modules use the system clock. SPI provides a one-cycle finish signal
+on synchronized CS deassertion. The register block checks the frame length
+and decodes writes on that edge. The core sees the old instruction and
+operands during a simultaneous write, as in V0.4.
 
 ## What is Tiny Tapeout?
 
@@ -10,12 +28,9 @@ Tiny Tapeout is an educational project that aims to make it easier and cheaper t
 
 To learn more and get started, visit https://tinytapeout.com.
 
-## Set up your Verilog project
+## Development
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+See [the instruction set and loading example](docs/info.md) and [simulation instructions](test/README.md).
 
 The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
 

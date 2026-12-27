@@ -1,0 +1,39 @@
+# Match the flattened V0.4.1 state to the unmodified V0.4 register names.
+read_verilog test/verification/v04_reference.v
+prep -top tt_um_fixel_tinypio
+memory_map
+opt_clean
+rename tt_um_fixel_tinypio gold
+design -stash reference
+
+read_verilog -Isrc src/project.v src/tinypio_spi.v src/tinypio_regs.v src/tinypio_core.v
+prep -top tt_um_fixel_tinypio -flatten
+memory_map
+opt_clean
+cd tt_um_fixel_tinypio
+rename spi.last_sck last_sck
+rename spi.last_cs_n last_cs_n
+rename spi.bit_count bit_count
+rename spi.reply reply
+rename core.last_step last_step
+rename core.phase phase
+rename regs.spi_error spi_error
+rename regs.code_words[0] code_words[0]
+rename regs.code_words[1] code_words[1]
+rename regs.code_words[2] code_words[2]
+rename regs.code_words[3] code_words[3]
+rename regs.code_words[4] code_words[4]
+rename regs.code_words[5] code_words[5]
+rename regs.code_words[6] code_words[6]
+rename regs.code_words[7] code_words[7]
+cd ..
+rename tt_um_fixel_tinypio gate
+design -copy-from reference gold
+# Establish equality after one synchronous reset edge from arbitrary states.
+equiv_make -make_assert gold gate reset_check
+sat -seq 2 -set-at 1 rst_n 0 -prove-skip 1 -prove-asserts -verify reset_check
+equiv_make gold gate equiv
+hierarchy -top equiv
+equiv_simple
+equiv_induct -seq 1
+equiv_status -assert

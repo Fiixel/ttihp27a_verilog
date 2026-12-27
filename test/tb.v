@@ -23,8 +23,17 @@ module tb ();
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
 
-  // Replace tt_um_example with your module name:
-  tt_um_example user_project (
+`ifdef TRACE_COVERAGE
+  integer trace;
+  initial trace = $fopen("sim_build/coverage/cycles.txt", "w");
+  always @(posedge clk) begin
+    $fwrite(trace, "%h ", {2'b0, rst_n, ena, ui_in, uio_in});
+    #1;
+    $fdisplay(trace, "%h", {uo_out, uio_out, uio_oe});
+  end
+`endif
+
+  tt_um_fixel_tinypio user_project (
       .ui_in  (ui_in),    // Dedicated inputs
       .uo_out (uo_out),   // Dedicated outputs
       .uio_in (uio_in),   // IOs: Input path

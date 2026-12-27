@@ -24,11 +24,21 @@ matching release under `$PDK_ROOT/ciel/ihp-sg13/versions/`. If several
 releases match, pass `PDK_ROOT=/path/to/versions/<release-id>` to make,
 choosing the release used for hardening.
 
-For ihp-sg13cmos5l with Icarus, the Makefile defaults to IHP_ZERO_DELAY=yes.
-It creates a local functional model in sim_build/gl by driving delayed inputs
-directly from the corresponding pins. The installed PDK is unchanged.
-Use IHP_ZERO_DELAY=no to select the original model. Use post-route static
-timing analysis for timing verification.
+For ihp-sg13cmos5l the Makefile selects the cell model by Icarus version.
+Check the first line of the build log to see the selected mode.
+
+| Simulator | IHP_ZERO_DELAY | Cell model |
+| --- | --- | --- |
+| Icarus 12 | yes | Local copy with delayed inputs connected directly to the corresponding pins |
+| Tiny Tapeout Icarus 13 (GitHub gl_test) | no | Original PDK model |
+
+The Tiny Tapeout build of Icarus 13 already handles delayed inputs. Applying
+the Icarus 12 workaround there can produce port coercion warnings and unknown
+outputs at reset. Other versions default to the original model. Override
+with `IHP_ZERO_DELAY=yes` or `IHP_ZERO_DELAY=no` when testing a different
+build. Each version and mode has a separate build directory under
+`sim_build/gl/`. The installed PDK is unchanged. Use post-route static timing
+analysis for timing verification.
 
 If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
 

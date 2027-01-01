@@ -7,6 +7,94 @@ Read and write registers and eight program slots using [SPI mode 0](docs/info.md
 Version 0.4.1 preserves the V0.4 pins, instruction set and SPI interface.
 The VERSION register still reads 0x04.
 
+## MicroPython on the Tiny Tapeout demo board
+
+Use the [Tiny Tapeout MicroPython firmware](https://tinytapeout.com/guides/get-started-demoboard/)
+with a shuttle index containing `tt_um_fixel_tinypio`. Turn off the input
+DIP switches and disconnect external drivers from UI and UIO0.
+Copy [tinypio.py](examples/micropython/tinypio.py) and
+[demo.py](examples/micropython/demo.py) to the board's filesystem root.
+At the REPL run `exec(open("demo.py").read())`.
+
+The demo resets TinyPIO, starts with GPIO0 low and prints a GPIO register
+value of `0x10`. Expect a 1 kHz square wave on UIO0 with a 1 MHz project
+clock, 250 clocks per tick and four ticks per period. Try these commands
+in the same REPL session.
+
+```python
+pio.halt()                   # retains output levels and directions
+pio.step()                   # one tick, independent of divider
+print(pio.read("status") & 7)  # PC
+pio.write("divider", 124)
+pio.run()                    # 2 kHz
+pio.halt()
+pio.write("control", 2)      # disable and release GPIOs
+```
+
+`TinyPIO()` calls `select()` to configure the board, start a 1 MHz clock
+and reset the chip. Access the board via `pio.tt`. For manual setup,
+`select()` returns the initialized DemoBoard. Passing an existing board
+to `TinyPIO(tt)` resets it again and needs a running project clock of at least 1 MHz. It takes
+over all UI pins for software SPI and execution control, releases the
+board's UIO drivers and resets program memory. `pio.load(words, divider=0)`
+accepts 1–8 encoded bytes, pads unused slots with DELAY 0, verifies the
+upload and leaves RUN low. Use [register names](docs/info.md#register-map)
+or numeric addresses, including 0x10–0x17 for program slots.
+Use `pio.clear_irq()` to acknowledge IRQ while preserving enable.
+Run `python3 test/check_micropython.py` on a host with Icarus Verilog
+to test the driver against the RTL.
+
+## Interactive RTL simulator
+
+Run `python3 scripts/tinypio_sim.py` with Python 3 and Icarus Verilog
+(`iverilog` and `vvp`) on PATH. The console starts after reset.
+Use ↑ and ↓ to browse and edit commands from the current session.
+Type `help` for an overview or `help set`, `help wave` or `help write` for command details and examples.
+Try these commands interactively or pipe a text file into the same command.
+
+```text
+read version       # DATA 0x04
+write 0x10 0x11    # SET 1
+write 0x11 0x21    # DIR 1
+write 0x12 0x5f    # SAMPLE all four pins
+write control 1
+set gpio2 1
+step 3
+read inputs        # DATA 0x55
+set run 1
+trace 8
+quit
+```
+
+Time pauses at the prompt. `set` and `gpio` change inputs immediately.
+Use `tick N` to advance system clocks or `trace N` to see each cycle.
+Each SPI transfer advances 136 clocks, including while RUN is high.
+`spi 0x00 0x00` sends two raw bytes. `help` lists commands and register names.
+
+Bit 0 is on the right. GPIO shows the pin levels. Where OE is set,
+the chip drives OUT and reads it back. Other pins use EXT (default zero).
+The simulator does not model electrical contention. Run
+`python3 test/check_console.py` to check the example.
+
+### Display a square wave
+
+```text
+reset
+write 0x10 0x21  # DIR 1
+write 0x11 0x31  # TOGGLE 1
+write 0x12 0x61  # JMP 1
+write control 1
+set run 1
+wave 32
+```
+
+`wave N` advances the simulation by N clocks (default 32, maximum 100000).
+The diagram shows the first 64 clocks at most, one column per 20 ns at
+50 MHz. Z marks a released GPIO driver. Measurements use the whole capture
+and count complete periods between rising edges while the output is driven.
+This example produces 12.5 MHz on GPIO0 with an 80 ns period and 50% duty
+cycle. Increase N if the capture contains fewer than two rising edges.
+
 ## Final layout and placement
 
 TinyPIO v0.4.1 fits in one 1×1 Tiny Tapeout tile on IHP SG13CMOS5L.

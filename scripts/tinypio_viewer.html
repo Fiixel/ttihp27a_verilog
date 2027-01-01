@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyPIO · Chipkarte</title>
+<style>
+*{box-sizing:border-box}body{margin:2vw auto;padding:0 3%;max-width:1450px;background:#0b1220;color:#e5edfc;font:15px/1.5 system-ui}
+header,nav,main,label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:26px;margin:0}small,p{color:#aec0da}nav{margin:18px 0}
+input,select,button{font:inherit;background:#18263c;color:inherit;border:1px solid #405470;border-radius:7px;padding:7px;accent-color:#58d4bd}
+button,select,label{cursor:pointer}button:hover{border-color:white}main{align-items:flex-start;gap:24px}
+section{flex:3;min-width:0}aside{flex:1;min-width:280px}svg{display:block;width:100%;background:#141f32;border:1px solid #405470}
+rect:hover{stroke:white;stroke-width:350}label{padding:4px 0}label span{margin-left:auto;font-variant-numeric:tabular-nums}
+b{display:block;margin:10px 0}#detail{white-space:pre-line;overflow-wrap:anywhere;background:#18263c;padding:14px;border-radius:8px;min-height:145px;font:14px/1.55 monospace}
+@media(max-width:850px){section,aside{flex-basis:100%}}
+</style>
+<header><h1>TinyPIO <small> / Chipkarte</small></h1><a style="color:#58d4bd" href="tinypio-encoding.html">Befehlsdecoder →</a><small>SG13 · 202,08 × 154,98 µm · Ursprung unten links</small></header>
+<nav>
+<select id="run" aria-label="Layout"><option>Original · wokwi</option><option>Debug · mit Hierarchie</option></select>
+<select id="path" aria-label="Datenpfad"><option value="0">Alle Datenpfade</option><option value="15">directions [3:0]</option>
+<option value="1">directions [0]</option><option value="2">directions [1]</option><option value="4">directions [2]</option><option value="8">directions [3]</option></select>
+<input type="search" id="query" placeholder="Netz oder Instanz suchen" aria-label="Suche">
+<label><input type="checkbox" id="ff">Nur Flipflops</label><label><input type="checkbox" id="direct">Nur direkt zugeordnet</label>
+<button id="reset">Zurücksetzen</button></nav>
+<main><section><svg id="map" viewBox="0 0 202080 154980" aria-label="Zellpositionen"></svg>
+<p id="info"></p></section>
+<aside><strong id="summary"></strong><div id="legend"></div>
+<b>Zelldetails</b><div id="detail"></div>
+<p>Helle Zellen sind über Instanz- oder Registernamen zugeordnet. Gedämpfte Farben zeigen die Zielgruppe der nachfolgenden Logik bis zum nächsten bekannten Block oder Register.</p>
+<p>Der Filter für directions folgt den D-Eingängen rückwärts bis zu den Quellregistern, ohne Takt und Reset-Pins. Die vier Zielregister tragen einen weißen Rahmen.</p></aside></main>
+<script>
+const layouts=/*DATA*/null;
+if (layouts === null) {
+  location.replace('../docs/tinypio-viewer.html');
+} else {
+const get=id=>document.getElementById(id);
+const colors=['#52d7bc','#79afff','#ffbd62','#c6a0ff','#ff718b','#8493a9','#dce6fa','#29374c'];
+const names=['Programm','Registerbank','SPI','Synchronisation','PIO-Kern','Unklar / Infrastruktur','Mehrere Zielgruppen','Füllzellen / Decaps'];
+const checks=names.map((name,i)=>{
+  const label=document.createElement('label');
+  label.innerHTML='<input type="checkbox" checked>'+name+'<span></span>';
+  label.style.color=i===7?'#93a7c3':colors[i];
+  get('legend').append(label);
+  return label.firstChild;
+});
+let rows,locked=false;
+function draw(){
+  locked=false;
+  get('detail').textContent='Zelle berühren oder mit der Maus erkunden. Klick fixiert die Auswahl. Erneuter Klick löst sie.';
+  const debug=get('run').selectedIndex;
+  rows=layouts[debug];
+  const query=get('query').value.toLowerCase(), mask=Number(get('path').value);
+  let count=0,counts=names.map(()=>0);
+  get('map').innerHTML=rows.map(([x,y,w,n,type,net,k,known,ff,bits],i)=>{
+    const target=ff && net.startsWith('uio_oe');
+    const active=(!mask || (mask & bits)) && (!get('ff').checked || ff) &&
+      (!get('direct').checked || (known && k!==5)) &&
+      (n+' '+type+' '+net+(target?' directions'+net.slice(6):'')).toLowerCase().includes(query);
+    if(active)counts[k]++;
+    const show=active && checks[k].checked;
+    if(show)count++;
+    return '<rect data-i="'+i+'" x="'+x+'" y="'+(154980-y-3780)+'" width="'+(w-115)+'" height="3640" fill="'+colors[k]+'" opacity="'+(show?(known||k>=5?1:.58):.066)+'" '+(target&&show?'stroke="white" stroke-width="370"':'')+'/>';
+  }).join('');
+  checks.forEach((c,i)=>c.parentNode.lastChild.textContent=counts[i]);
+  get('summary').textContent=count+' von '+rows.length+' Zellen markiert';
+  get('info').textContent=debug?'Separater Layoutlauf mit erhaltener Modulhierarchie. Die Positionen gelten nur für diesen Lauf.':'Finales Original-Layout. Die Zuordnung kombinatorischer Gatter beruht auf ihren Verbindungen.';
+}
+function inspect(event){
+  const row=rows[event.target.dataset.i];
+  if(!row)return;
+  const [x,y,w,n,type,net,k,known,ff]=row;
+  get('detail').textContent=[n+' · '+type,net||'—',names[k]+(k>=5?'':known?' · direkt':' · abgeleitet'),
+    'x '+x/1000+'   y '+y/1000+' µm',locked?'Fixiert':''].join('\n');
+}
+get('map').onpointerover=e=>{if(!locked)inspect(e)};
+get('map').onclick=e=>{locked=!locked;inspect(e)};
+get('reset').onclick=()=>{
+  checks.forEach(c=>c.checked=true);
+  get('query').value='';
+  get('ff').checked=get('direct').checked=false;
+  get('path').selectedIndex=0;
+  draw();
+};
+document.addEventListener('input',draw);
+draw();
+}
+</script></html>

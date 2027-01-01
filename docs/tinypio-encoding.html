@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyPIO · Befehlsdecoder</title>
+<style>
+*{box-sizing:border-box}
+body{margin:4vh auto;padding:0 4%;max-width:980px;background:#0b1220;color:#e5edfc;font:16px/1.5 system-ui}
+header,.fields{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+h1{font-size:clamp(21px,4vw,27px);margin:0}
+small,label,p,summary{color:#aec0da}
+a,strong{color:#58d4bd}
+section,details{background:#121e31;border:1px solid #30435f;border-radius:14px;padding:clamp(12px,3vw,26px);margin-top:20px}
+label{flex:1;font-size:14px}
+input,select,button{background:#0b1526;color:inherit;font:18px monospace;border:1px solid #405470;border-radius:7px;padding:10px;width:100%;margin-top:5px}
+input,select{color:white;min-width:105px}
+#binary{min-width:130px}
+button,select,summary{cursor:pointer}
+button:hover,button[aria-pressed=true]{border-color:currentColor}
+#bits{display:grid;grid-template-columns:repeat(8,1fr);gap:clamp(3px,1vw,10px);margin:22px 0 10px}
+#bits button{padding:9px 0;font-size:clamp(19px,4vw,31px);color:#58d4bd}
+#bits button:nth-child(n+5),.arg{color:#ffc579}
+#bits button[aria-pressed=true]{background:#20364b}
+#bits button.ignored{color:#9baac0;border-style:dashed}
+button span{display:block;font:12px system-ui;color:#aec0da}
+#legend{display:grid;grid-template-columns:1fr 1fr;text-align:center;font-size:14px}
+h2{font: bold 24px monospace;margin:22px 0 4px;color:#58d4bd}
+p{margin:6px 0}
+#error{color:#ffaaa4}
+#choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(143px,1fr));gap:5px;margin-top:12px}
+#choices button{text-align:left;font-size:15px}
+nav{display:flex;gap:20px;margin-top:12px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:8px;border-bottom:1px solid #30435f}
+td:last-child{min-width:190px}
+td button{font-size:15px;margin:0;padding:6px;color:#58d4bd}
+tr.active{background:#20364b}
+#spi h2,#map h2{margin-top:0}
+#transfer{display:block;font: bold 20px/1.6 monospace;color:#ffc579;margin-top:16px}
+#use{width:auto;font-size:15px;margin-top:14px}
+</style>
+<header><h1>TinyPIO <small>/ Befehlsdecoder</small></h1><a href="tinypio-viewer.html">Chipkarte →</a></header>
+<nav><a href="#spi">SPI-Befehle</a><a href="#map">Registerkarte</a></nav>
+<main>
+<section>
+<div class="fields">
+<label>Hexadezimal<input id="hex" autocomplete="off" spellcheck="false"></label>
+<label>Binär<input id="binary" autocomplete="off" spellcheck="false"></label>
+<label>Dezimal<input id="decimal" inputmode="numeric" autocomplete="off"></label>
+</div>
+<p id="error" role="alert"></p>
+<div id="bits"></div>
+<div id="legend"><strong>Opcode · 7–4</strong><b class="arg">Argument · 3–0</b></div>
+<p><small>Zum Umschalten auf ein Bit klicken. Gestrichelte Bits werden ignoriert.</small></p>
+</section>
+<section>
+<div class="fields">
+<label>Befehl<select id="op"></select></label>
+<label>Argument A<select id="arg"></select></label>
+</div>
+<div aria-live="polite">
+<h2 id="instruction"></h2>
+<p id="effect"></p>
+<small id="alias"></small>
+</div>
+</section>
+<details open>
+<summary>Opcode wechseln und Argument behalten</summary>
+<div id="choices"></div>
+</details>
+<section id="spi">
+<h2>SPI-Befehle</h2>
+<p>Modus 0 · MSB zuerst · CS_n für genau 16 SCK-Takte auf Low halten.</p>
+<p>Bit 7 wählt Lesen (0) oder Schreiben (1). Bits 6–0 enthalten die Adresse. Wähle einen Befehl in der <a href="#map">Registerkarte</a> oder gib beide Bytes direkt ein.</p>
+<div class="fields">
+<label>Befehl (Hex)<input id="cmd" value="03" autocomplete="off"></label>
+<label>Daten / Dummy (Hex)<input id="data" value="00" autocomplete="off"></label>
+</div>
+<output id="transfer"></output>
+<p id="meaning"></p>
+<button id="use"></button>
+<p><small>Zum Lesen 00 senden. Das zweite MISO-Byte liefert den Wert von der achten fallenden SCK-Flanke. Schreibzugriffe werden wirksam, sobald CS_n synchronisiert auf High wechselt. Falsche Länge oder unzulässiger Zugriff setzt ERROR.</small></p>
+</section>
+<section id="map">
+<h2>Registerkarte</h2>
+<p>Alle Bytes in Hex. Klicke auf ein Befehlsbyte, um den SPI-Frame oben anzuzeigen. Ein Strich kennzeichnet schreibgeschützte Register.</p>
+<div class="scroll"><table>
+<thead><tr><th>Adresse</th><th>Register</th><th>Lesen</th><th>Schreiben</th><th>Bitbelegung / Funktion</th></tr></thead>
+<tbody id="registers"></tbody>
+</table></div>
+<p><small>Bei CONTROL ersetzt jeder Schreibzugriff Bit 0. Bits 1–3 lösen einmalige Aktionen aus und lesen sich als 0. Beispielsweise quittiert 81 05 den IRQ und setzt Enable auf 1.</small></p>
+<a href="#spi">↑ SPI-Befehle</a>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const hex = n => n.toString(16).toUpperCase();
+const binary = n => n.toString(2).padStart(4,'0');
+// Name, verwendete Argumentbits, Operanden und Wirkung
+const commands = [
+  ['DELAY',15,a=>[a, 'PC weiterschalten und '+a+' weitere Ticks überspringen. Insgesamt '+(a+1)+' Tick(s).']],
+  ['SET',15,a=>[binary(a),'Alle vier Ausgangsregister auf '+binary(a)+' setzen, auch bei deaktivierten Ausgängen.']],
+  ['DIR',15,a=>[binary(a),'GPIO3 bis GPIO0: '+binary(a)+'. Eine 1 aktiviert den jeweiligen Ausgangstreiber.']],
+  ['TOGGLE',15,a=>[binary(a),'Ausgangsregister mit der Maske '+binary(a)+' XOR-verknüpfen. Jede 1 invertiert das zugehörige Bit.']],
+  ['WAIT',7,a=>['GPIO'+(a&3)+', '+(a>>2),'Warten, bis der synchronisierte Eingang GPIO'+(a&3)+' den Pegel '+(a>>2)+' hat.']],
+  ['SAMPLE',15,a=>[binary(a),'Synchronisierte Eingänge mit '+binary(a)+' maskieren (UND), Ergebnis speichern und IRQ setzen.']],
+  ['JMP',7,a=>[a,'Zu Programmadresse '+a+' springen.']],
+  ['JMP_PIN',15,a=>[a>>3+', '+(a&7),'Wenn GPIO0 den Pegel '+(a>>3)+' hat, zu Adresse '+(a&7)+' springen. Sonst weiter zum nächsten Befehl.']],
+  ['IN',3,a=>['GPIO'+a,'ISR nach links schieben und den synchronisierten Wert von GPIO'+a+' in Bit 0 übernehmen.']],
+  ['OUT',3,a=>['GPIO'+a,'OSR-Bit 7 ins Ausgangsregister von GPIO'+a+' kopieren. Dann OSR nach links schieben und mit 0 auffüllen.']],
+  ['SET_X',15,a=>[a,'Das 8-Bit-Register X auf '+a+' setzen.']],
+  ['DECJNZ',7,a=>[a,'X um 1 verringern (0 wird zu 255). Ist das Ergebnis ungleich 0, zu Adresse '+a+' springen.']],
+  ['IRQ',0,()=>['','IRQ setzen. Der gespeicherte Messwert bleibt unverändert.']]
+];
+while(commands.length<16) commands.push(['Reserviert',0,()=>['','Wie NOP im aktuellen Chip: 1 Ausführungstick. Der PC steigt um 1 (7 → 0). Alle vier Argumentbits werden ignoriert. GPIO, Datenregister und IRQ bleiben unverändert.']]);
+
+let value = 0x46;
+const bits = Array.from({length:8},(_,i)=>{
+  const bit = 7-i;
+  const button = document.createElement('button');
+  button.onclick = ()=>render(value ^ (1<<bit));
+  $('bits').append(button);
+  return button;
+});
+commands.forEach(([name],i)=>{
+  const title = hex(i)+' · '+name;
+  $('op').add(new Option(title,i));
+  $('arg').add(new Option(binary(i)+' · '+i,i));
+  const button = document.createElement('button');
+  button.textContent = title;
+  button.onclick = ()=>render(i*16+(value&15));
+  $('choices').append(button);
+});
+$('op').onchange = $('arg').onchange = ()=>render(16*$('op').value+Number($('arg').value));
+
+function render(byte,editing){
+  value = byte;
+  $('use').textContent = 'PIO-Byte 0x'+hex(byte).padStart(2,'0')+' für PROGRAM übernehmen';
+  const op = byte>>4, arg = byte&15;
+  const [name,mask,decode] = commands[op];
+  const [operand,effect] = decode(arg&mask);
+  $('error').textContent = '';
+  if(editing!=='hex') $('hex').value = '0x'+hex(op)+hex(arg);
+  if(editing!=='binary') $('binary').value = binary(op)+binary(arg);
+  if(editing!=='decimal') $('decimal').value = byte;
+  $('op').value = op;
+  $('arg').value = arg;
+  $('choices').querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+  $('choices').children[op].setAttribute('aria-pressed','true');
+  bits.forEach((button,i)=>{
+    const bit = 7-i, on = (byte>>bit)&1;
+    const ignored = bit<4 && !(mask & (1<<bit));
+    button.classList.toggle('ignored',ignored);
+    button.setAttribute('aria-label','Bit '+bit+(ignored?', ignoriert':''));
+    button.setAttribute('aria-pressed',String(!!on));
+    button.innerHTML = '<span>'+bit+'</span>'+on;
+  });
+  $('instruction').textContent = name+' '+operand;
+  $('effect').textContent = effect;
+  $('alias').textContent = mask===15 ? '' :
+    'Gleiche Wirkung bei A = '+binary(arg).split('').map((b,i)=>mask&(8>>i)?b:'x').join('')+' (x = 0 oder 1).';
+}
+
+for(const [id,base,pattern] of [
+  ['hex',16,/^(?:0x)?([0-9a-f]{1,2})$/i],
+  ['binary',2,/^(?:0b)?([01]{1,8})$/i],
+  ['decimal',10,/^([0-9]{1,3})$/]
+]){
+  const field = $(id);
+  field.oninput = ()=>{
+    const match = field.value.trim().match(pattern);
+    const n = match ? parseInt(match[1],base) : NaN;
+    if(n<=255) render(n,id);
+    else $('error').textContent = 'Ungültiges Byte. Die Anzeige zeigt den letzten gültigen Wert. Erlaubt sind 00–FF, bis zu 8 Binärstellen oder 0–255 dezimal.';
+  };
+  field.onblur = ()=>render(value);
+  field.onfocus = ()=>field.select();
+}
+render(value);
+
+const registers = [
+  ['VERSION',false,'Festwert 0x04'],
+  ['CONTROL',true,'0 Enable · 1 Neustart · 2 IRQ löschen · 3 ERROR löschen'],
+  ['DIVIDER',true,'Systemtakte pro Ausführungstick minus 1'],
+  ['STATUS',false,'7 IRQ · 6 ERROR · 5 Enable und RUN · 4 Delay aktiv · 3 WAIT blockiert · 2–0 PC'],
+  ['GPIO',false,'7–4 Ausgangsfreigaben · 3–0 Ausgangsregister'],
+  ['INPUTS',false,'7–4 synchronisierte Eingänge · 3–0 letzte maskierte Abtastung'],
+  ['TIMING',false,'3–0 verbleibende Delay-Ticks'],
+  ['CURRENT',false,'Befehlsbyte am aktuellen PC'],
+  ['ISR',false,'Eingangsschieberegister'],
+  ['OSR',true,'Ausgangsschieberegister'],
+  ['X',true,'8-Bit-Schleifenzähler']
+];
+for(let slot=0;slot<8;slot++) registers[16+slot] = ['PROGRAM['+slot+']',true,'PIO-Befehl an Adresse '+slot];
+const byteHex = n => hex(n).padStart(2,'0');
+function parseByte(field){
+  const m = field.value.trim().match(/^(?:0x)?([0-9a-f]{1,2})$/i);
+  return m ? parseInt(m[1],16) : NaN;
+}
+function selectCommand(cmd,data){
+  $('cmd').value = byteHex(cmd);
+  $('data').value = byteHex(data);
+  showFrame();
+  $('spi').scrollIntoView();
+}
+registers.forEach(([name,writable,description],addr)=>{
+  const row = $('registers').insertRow();
+  row.id = 'reg'+addr;
+  row.insertCell().textContent = byteHex(addr);
+  row.insertCell().textContent = name;
+  for(const write of [false,true]){
+    const cell = row.insertCell();
+    if(write && !writable){ cell.textContent = '–'; continue; }
+    const cmd = addr | (write ? 128 : 0);
+    const button = document.createElement('button');
+    button.textContent = byteHex(cmd);
+    button.setAttribute('aria-label',name+(write?' schreiben':' lesen'));
+    button.onclick = ()=>selectCommand(cmd,write && addr>=16 ? value : 0);
+    cell.append(button);
+  }
+  row.insertCell().textContent = description;
+});
+function showFrame(){
+  const cmd = parseByte($('cmd')), data = parseByte($('data'));
+  const addr = cmd & 127, write = !!(cmd & 128);
+  const reg = registers[addr];
+  registers.forEach((_,i)=>$('reg'+i).classList.toggle('active',i===addr && !isNaN(cmd)));
+  if(isNaN(cmd) || isNaN(data)){
+    $('transfer').textContent = 'Je Byte 00 bis FF eingeben.';
+    $('meaning').textContent = '';
+    return;
+  }
+  const valid = reg && (!write || reg[1]);
+  $('transfer').textContent = 'MOSI  '+byteHex(cmd)+' '+byteHex(data)+' · '+(reg ? reg[0] : '0x'+byteHex(addr))+(write?' schreiben':' lesen');
+  let note;
+  if(!valid) note = 'ERROR wird gesetzt. '+(write?'Der Schreibzugriff hat keine Wirkung.':'MISO liefert 0x00.');
+  else if(!write) note = 'MISO, Byte 2: '+reg[2]+(data?' (Dummy-Byte wird ignoriert)':'');
+  else if(addr===1) note = ['Enable = '+(data&1),data&2 && 'Neustart',data&4 && 'IRQ löschen',data&8 && 'ERROR löschen'].filter(Boolean).join(' · ');
+  else if(addr===2) note = (data+1)+' Systemtakt(e) pro Ausführungstick. Die Teilerphase wird zurückgesetzt.';
+  else if(addr>=16){
+    const [name,mask,decode] = commands[data>>4];
+    note = name+' '+decode(data&mask)[0]+' in Programmplatz '+(addr-16)+' schreiben.';
+  } else note = reg[2]+' auf '+data+' setzen.';
+  $('meaning').textContent = note;
+}
+$('cmd').oninput = $('data').oninput = showFrame;
+$('use').onclick = ()=>{
+  const addr = parseByte($('cmd')) & 127;
+  selectCommand(addr>=16 && addr<=23 ? addr|128 : 0x90,value);
+};
+showFrame();
+</script>
+</html>
